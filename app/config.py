@@ -38,10 +38,12 @@ class Settings(BaseSettings):
 
     # Trace's Manifest Status Update API (services/trace_status_push.py):
     # log in with email/password for a 4-hour JWT, then POST
-    # {request_no, status}. Email or password empty = nothing is pushed.
+    # {request_no, status, vendor_name}. Email or password empty = nothing is pushed.
     trace_status_base_url: str = "https://middleware.api.spl-unboxed.com"
     trace_status_email: str = ""
     trace_status_password: str = ""
+    # Sent as vendor_name so Trace's middleware can tell our calls apart in its logs.
+    trace_status_vendor_name: str = "Horizon"
 
     # EasyTrans status/POD webhook (X-API-Key header, a fixed UUID per
     # EasyTrans environment). Empty = calls are accepted unverified and the

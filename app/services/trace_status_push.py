@@ -3,7 +3,9 @@
 Uses Trace's "Manifest Status Update API":
   1. POST {base}/login {email, password} -> JWT valid 4 hours (no refresh token)
   2. POST {base}/workflow/hooks/manifest-status-update
-     Authorization: Bearer <token>   body {"request_no": "...", "status": "..."}
+     Authorization: Bearer <token>
+     body {"request_no": "...", "status": "...", "vendor_name": "..."}
+     (vendor_name is only for Trace's middleware logs, to separate failures by vendor)
 
 The EasyTrans webhook (routers/easytrans_webhook.py) saves each event, then
 schedules push_event() for the manifest's latest status. The manifest is
@@ -124,7 +126,11 @@ async def push_event(event_id: uuid.UUID) -> None:
             manifest = await db.get(HawbManifest, event.manifest_id) if event and event.manifest_id else None
             if not should_push(manifest):
                 return
-            body = {"request_no": manifest.trace_request_no, "status": trace_status(event.status)}
+            body = {
+                "request_no": manifest.trace_request_no,
+                "status": trace_status(event.status),
+                "vendor_name": settings.trace_status_vendor_name,
+            }
             reference = manifest.reference_number
     except Exception:
         logger.exception("Trace push: could not load event %s", event_id)
