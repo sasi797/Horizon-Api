@@ -4,8 +4,9 @@ Uses Trace's "Manifest Status Update API":
   1. POST {base}/login {email, password} -> JWT valid 4 hours (no refresh token)
   2. POST {base}/workflow/hooks/manifest-status-update
      Authorization: Bearer <token>
-     body {"request_no": "...", "status": "...", "vendor_name": "..."}
-     (vendor_name is only for Trace's middleware logs, to separate failures by vendor)
+     body {"request_no": "...", "status": "...", "vendor_name": "...", "signed_by": "..."}
+     (vendor_name is only for Trace's middleware logs, to separate failures by vendor;
+      signed_by only on collected/finished, when the driver captured a name)
 
 The EasyTrans webhook (routers/easytrans_webhook.py) saves each event, then
 schedules push_event() for the manifest's latest status. The manifest is
@@ -67,6 +68,32 @@ def trace_status(easytrans_status: str | None) -> str | None:
     if not easytrans_status:
         return None
     return STATUS_MAP.get(easytrans_status, easytrans_status)
+
+
+def _signed_stop(event_status: str | None, payload: dict | None) -> dict | None:
+    """The taskResult of the stop this event signs off: the pick-up (first
+    stop) on 'collected', the delivery (last stop) on 'finished'."""
+    destinations = ((payload or {}).get("order") or {}).get("destinations") or []
+    destinations = [d for d in destinations if isinstance(d, dict)]
+    if not destinations:
+        return None
+    if event_status == "collected":
+        stop = destinations[0]
+    elif event_status == "finished":
+        stop = destinations[-1]
+    else:
+        return None
+    result = stop.get("taskResult")
+    return result if isinstance(result, dict) else None
+
+
+def _pod_fields(event_status: str | None, payload: dict | None) -> dict:
+    """signed_by: Released by on pick-up / Received by on delivery, when the
+    driver captured a name."""
+    result = _signed_stop(event_status, payload)
+    if not result or not result.get("signedBy"):
+        return {}
+    return {"signed_by": result["signedBy"]}
 
 
 def _url(path: str) -> str:
@@ -131,6 +158,7 @@ async def push_event(event_id: uuid.UUID) -> None:
                 "status": trace_status(event.status),
                 "vendor_name": settings.trace_status_vendor_name,
             }
+            body.update(_pod_fields(event.status, event.payload))
             reference = manifest.reference_number
     except Exception:
         logger.exception("Trace push: could not load event %s", event_id)
